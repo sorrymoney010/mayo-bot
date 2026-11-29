@@ -9,6 +9,7 @@ def test_binance_template_is_the_researched_config_and_locked():
     s = Settings(_env_file=str(TEMPLATE))
     assert s.broker == "binance" and s.strategy == "regime_trend"
     assert s.timeframe_minutes == 240
+    assert s.regime_daily_filter is False          # tested config has no daily filter; it also pulled Kraken data
     assert [x.upper() for x in s.universe_allowlist] == ["BTC/USD", "ETH/USD"]   # SOL had no edge
     assert s.universe_mode == "basket"
     assert s.meanrev_sleeve_enabled is False and s.trendhold_sleeve_enabled is False

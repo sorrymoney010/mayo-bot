@@ -40,3 +40,11 @@ Almost everything loses after fees. The mean-reversion strategies lose the most 
   ~11-12%. That is ~$2.60/yr on $25 and ~$52/yr on $500. This is not a path to $100k by itself: the
   return is roughly a percentage of capital, so capital size dominates.
 * Long-only spot: no profit when the market is falling; it just sits flat.
+
+## Daily (D1) filter: tested, switched off
+The live regime strategy defaults to gating entries with a daily risk-on filter (close > SMA50, SMA50 rising),
+and that filter was hard-wired to **Kraken** public daily prices (`daily_filter._rest_daily`), a leftover from when
+Kraken was the venue. The walk-forward above ran WITHOUT it. Re-run with the filter on Binance.US daily data
+(BTC+ETH, 4h regime, OOS): **no filter 125 trades / +165 bps / 38% win; with filter 81 trades / +133 bps / 33% win**
+(total profit roughly halves). The Binance template therefore sets `REGIME_DAILY_FILTER=false`, which matches the
+tested config and removes the Kraken dependency.
