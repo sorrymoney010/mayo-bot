@@ -18,7 +18,7 @@ def daily(closes, start=DAY0, opens=None):
     closes = np.asarray(closes, float)
     idx = pd.date_range(start, periods=len(closes), freq="D", tz="UTC")
     o = np.r_[closes[0], closes[:-1]] if opens is None else np.asarray(opens, float)
-    ct = (idx.astype("int64") // 10**6) + 86_399_999
+    ct = idx.as_unit("ms").asi8 + 86_399_999
     return pd.DataFrame({"o": o, "h": np.maximum(o, closes), "l": np.minimum(o, closes), "c": closes,
                          "ct": ct.astype(float)}, index=idx)
 

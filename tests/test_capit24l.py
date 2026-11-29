@@ -29,7 +29,7 @@ def world(crashes, seed=1):
         close = np.exp(np.cumsum(r))
         opn = np.r_[close[0], close[:-1]]
         idx = pd.date_range(T0, periods=NB, freq="1h", tz="UTC")
-        ct = (idx.astype("int64") // 10**6) + 3_599_999
+        ct = idx.as_unit("ms").asi8 + 3_599_999
         out[c] = pd.DataFrame({"o": opn, "h": np.maximum(opn, close), "l": np.minimum(opn, close),
                                "c": close, "qv": qv, "ct": ct.astype(float)}, index=idx)
     return out
