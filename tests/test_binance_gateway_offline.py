@@ -142,3 +142,33 @@ def test_quote_setting_maps_symbols_and_prices():
         assert g._to_binance("BTC/USD") == want
         assert g._from_binance(want) == "BTC/USD"
     assert BinanceGateway(Settings(_env_file=None, binance_quote="junk"))._quote == "USDT"
+
+
+def test_kline_interval_names_are_binance_valid():
+    import pytest as _pt
+    from dublin_bot.binance_gateway import binance_interval
+    from dublin_bot.errors import BrokerError
+    assert [binance_interval(m) for m in (5, 15, 60, 240, 1440)] == ["5m", "15m", "1h", "4h", "1d"]
+    with _pt.raises(BrokerError, match="unsupported"):
+        binance_interval(7)
+
+
+def test_get_bars_sends_4h_not_240m():
+    seen = {}
+
+    class S(FakeSession):
+        def get(self, url, params=None, **kw):
+            seen.update(params or {})
+            return Resp([[1700000000000, "1", "2", "0.5", "1.5", "10", 0, "0", 0, "0", "0", "0"]])
+    from dublin_bot.config import Settings
+    g = BinanceGateway(Settings(_env_file=None, timeframe_minutes=240, binance_api_key="k", binance_api_secret="s"),
+                       session=S({}))
+    g.get_bars(validate=False)
+    assert seen["interval"] == "4h"
+
+
+def test_has_credentials_follows_the_broker():
+    from dublin_bot.config import Settings
+    assert Settings(_env_file=None, broker="binance", binance_api_key="k", binance_api_secret="s").has_credentials
+    assert not Settings(_env_file=None, broker="binance").has_credentials
+    assert not Settings(_env_file=None, broker="kraken", binance_api_key="k", binance_api_secret="s").has_credentials

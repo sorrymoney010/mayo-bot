@@ -47,6 +47,20 @@ def _host_for(settings: Settings) -> str:
     return _BINANCE_DEFAULT_HOST
 
 
+# Binance kline interval names. NOTE: 60m/240m are NOT valid ('1h'/'4h' are), which silently blocked
+# every 1h/4h cycle until a live run caught it.
+_INTERVALS = {1: "1m", 3: "3m", 5: "5m", 15: "15m", 30: "30m", 60: "1h", 120: "2h", 240: "4h",
+              360: "6h", 480: "8h", 720: "12h", 1440: "1d"}
+
+
+def binance_interval(minutes: int) -> str:
+    try:
+        return _INTERVALS[int(minutes)]
+    except KeyError:
+        raise BrokerError(f"unsupported Binance timeframe: {minutes} minutes "
+                          f"(valid: {sorted(_INTERVALS)})") from None
+
+
 def _decimals(q: Decimal) -> int:
     """Decimal places of a Binance step/tick size ('0.00100000' -> 3, '1.00000000' -> 0)."""
     exp = q.normalize().as_tuple().exponent
@@ -164,7 +178,7 @@ class BinanceGateway:
 
     def get_bars(self, *, validate: bool = True) -> pd.DataFrame:
         pair = self._to_binance(self.settings.symbol)
-        interval = f"{self.settings.timeframe_minutes}m"
+        interval = binance_interval(self.settings.timeframe_minutes)
         # Binance caps a single klines call; request enough lookback bars.
         limit = min(self.settings.lookback_bars, 1000)
         raw = self._public("/api/v3/klines", {"symbol": pair, "interval": interval, "limit": limit})

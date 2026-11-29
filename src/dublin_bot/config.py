@@ -489,6 +489,8 @@ class Settings(BaseSettings):
 
     @property
     def has_credentials(self) -> bool:
+        if self.broker == "binance":
+            return bool(self.binance_api_key and self.binance_api_secret)
         return bool(self.kraken_api_key and self.kraken_api_secret)
 
     @property

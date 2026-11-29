@@ -29,7 +29,11 @@ class FakeBinance:
     def get(self, url, params=None, headers=None, timeout=None):
         path = url.split("?")[0].replace("https://api.binance.us", "")
         self.calls.append(("GET", path))
-        if path == "/api/v3/klines": return Resp(self.klines)
+        if path == "/api/v3/klines":
+            valid = {"1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w", "1M"}
+            if (params or {}).get("interval") not in valid:       # the real exchange answers 400 Bad Request
+                raise AssertionError(f"Binance would reject interval={(params or {}).get('interval')!r}")
+            return Resp(self.klines)
         if path == "/api/v3/exchangeInfo":
             return Resp({"symbols": [{"baseAsset": "BTC", "quoteAsset": "USDT", "filters": [
                 {"filterType": "LOT_SIZE", "stepSize": "0.00001000", "minQty": "0.00001000"},
@@ -51,7 +55,7 @@ def test_full_cycle_on_binance_dry_run_places_no_orders(tmp_path, monkeypatch):
     monkeypatch.setenv("MAYO_LEDGER_OWNER", "1")
     (tmp_path / "logs").mkdir()
     s = Settings(_env_file=None, broker="binance", symbol="BTC/USD", strategy="regime_trend",
-                 timeframe_minutes=60, use_bracket=False, order_type="market",
+                 timeframe_minutes=240, use_bracket=False, order_type="market",
                  strategy_equity_usd=25.0, max_orders_per_day=3, min_dollar_volume=0.0,
                  universe_allowlist=["BTC/USD"], learner_priors_path="none.json",
                  audit_log_path=str(tmp_path / "audit.jsonl"), journal_path=tmp_path / "j.jsonl",
