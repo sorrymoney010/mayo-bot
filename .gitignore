@@ -52,3 +52,4 @@ logs-*-backup*/
 
 # raw downloaded market history (re-fetch with scripts/fetch_binance_history.py)
 data/binance_us/
+logs/flow_cache/

@@ -176,6 +176,9 @@ class Settings(BaseSettings):
     meanrev_limit_valid_bars: int = Field(default=1, ge=1, le=6)
     # Optional order-flow entry filter for the 4h sleeve (see regime_flow_filter).
     meanrev_flow_filter: str = Field(default="")
+    # Order-flow overlay auto-promotion (src/dublin_bot/flow_promotion.py). Shadow stage is
+    # automatic and fill-free; moving a forward-proven overlay into PAPER needs this on.
+    flow_auto_paper: bool = Field(default=False)
     meanrev_state_path: Path = Path("logs/meanrev_sleeve.json")
     # ── Daily risk-on filter (D1) on ENTRIES ──────────────────────
     # close_d > SMA50_d and SMA50_d rising over 5 days, closed UTC daily bars
@@ -199,6 +202,41 @@ class Settings(BaseSettings):
     trendhold_ema_slow: int = Field(default=100, ge=10)
     trendhold_daily_filter: bool = Field(default=True)
     trendhold_state_path: Path = Path("logs/trendhold_sleeve.json")
+    # ── volbrk_1d PAPER sleeve (audit v2 2026-10-23, /workspace/mayo-audit/v2_20261023) ──
+    # Daily volatility breakout on BTC/ETH/SOL: on a completed 1d candle with
+    # close > prev_close + k*ATR14(prev bar, simple mean TR) AND close > SMA100
+    # -> paper market buy next cycle (= next open); time-stop exit after 10
+    # daily bars. No hard stop / TP (as tested). Size: risk-style
+    # equity*volbrk_risk_per_trade / (volbrk_sizing_atr_mult*ATR/price),
+    # capped by max_position_fraction. Fills: own taker/slippage (26+10 bps).
+    volbrk_sleeve_enabled: bool = Field(default=True)
+    volbrk_symbols: list[str] = Field(default_factory=lambda: ["BTC/USD", "ETH/USD", "SOL/USD"])
+    volbrk_k: float = Field(default=1.25, ge=1.0, le=1.5)
+    volbrk_atr_period: int = Field(default=14, ge=2)
+    volbrk_sma_period: int = Field(default=100, ge=10)
+    volbrk_hold_bars: int = Field(default=10, ge=1, le=60)
+    volbrk_risk_per_trade: float = Field(default=0.0025, gt=0, le=0.01)
+    volbrk_sizing_atr_mult: float = Field(default=2.0, gt=0, le=10.0)
+    volbrk_taker_fee_bps: float = Field(default=26.0, ge=0)
+    volbrk_slippage_bps: float = Field(default=10.0, ge=0)
+    volbrk_state_path: Path = Path("logs/volbrk_sleeve.json")
+    # ── Alt-coin regime CANDIDATE (research only; NOT wired, OFF) ──
+    # regime_trend@240m, ADX 25/20, lookback 20, D1 filter OFF, pooled over
+    # 8 alts cleared the promotion bar on the last-60d holdout at 40/25/10 bps
+    # (research/signal_frequency_study.py). Not individually significant per
+    # coin; must go through candidate->shadow->paper before any use.
+    # Risk bounds: 1 position per coin, <=3 alt positions open, 5% book each (paper).
+    # The shadow ledger reads the same fraction (virtual only).
+    alt_regime_enabled: bool = Field(default=True)  # PAPER sleeve, own sub-book logs/alt/
+    # SHADOW only (virtual ledger logs/alt_regime_shadow.jsonl, public OHLC, no orders)
+    alt_regime_shadow_enabled: bool = Field(default=True)
+    alt_regime_symbols: list[str] = Field(default_factory=lambda: [
+        "XRP/USD", "DOGE/USD", "ADA/USD", "AVAX/USD", "LINK/USD", "LTC/USD", "DOT/USD", "SUI/USD"])
+    alt_regime_timeframe_minutes: int = Field(default=240, ge=60)
+    alt_regime_daily_filter: bool = Field(default=False)
+    alt_regime_max_positions_per_symbol: int = Field(default=1, ge=1, le=1)
+    alt_regime_max_open_positions: int = Field(default=3, ge=1, le=4)
+    alt_regime_position_fraction: float = Field(default=0.05, gt=0, le=0.10)
     # ── Market-data pipeline (Data -> Ticks -> Bars -> Technicals) ──
     # When enabled, gateway.get_bars() for BTC/ETH/SOL at 1/15/60/240m serves
     # tick-built bars (with order-flow columns) from PIPELINE_DATA_DIR, written
@@ -406,6 +444,22 @@ class Settings(BaseSettings):
     futures_ema_slow: int = Field(default=100, ge=10)
     futures_margin_fraction: float = Field(default=0.25, gt=0, le=0.34)
     futures_ledger_path: Path = Path("logs/paper_futures.json")
+    # SHADOW perp sleeves (signals + virtual P&L ledger only; no paper fills, no
+    # orders, no lock changes). OFF by default. See reports/perp_study_2026-10-10.md
+    # and src/dublin_bot/futures_shadow.py.
+    futures_shadow_d1flip_enabled: bool = Field(default=False)
+    futures_shadow_d1flip_bear: str = Field(default="strict", pattern="^(strict|repo)$")
+    futures_shadow_d1flip_leverage: float = Field(default=1.0, gt=0, le=2.0)
+    futures_shadow_donchian_enabled: bool = Field(default=False)
+    futures_shadow_donchian_entry_days: int = Field(default=55, ge=5, le=120)
+    futures_shadow_donchian_exit_days: int = Field(default=20, ge=2, le=60)
+    futures_shadow_donchian_leverage: float = Field(default=1.0, gt=0, le=2.0)
+    futures_shadow_book_usd: float = Field(default=500.0, gt=0)
+    futures_shadow_symbols: list[str] = Field(
+        default_factory=lambda: ["BTC/USD", "ETH/USD", "SOL/USD"]
+    )
+    futures_shadow_logs_dir: Path = Path("logs")
+    futures_shadow_budget_seconds: float = Field(default=3.0, ge=0.0, le=30.0)
     # Live order locks for venues the paper bot only simulates. Independent of
     # PAPER_TRADING / DRY_RUN / ALLOW_LIVE_TRADING and default OFF. A real
     # order also requires every existing lock to be open. See venue_locks.py.

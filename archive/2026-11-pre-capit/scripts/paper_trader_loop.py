@@ -62,6 +62,10 @@ def _as_dict(result):
 LOCK = ROOT / "logs" / "paper_trader.lock"
 
 
+class _SkipPrimary(Exception):
+    pass
+
+
 def main() -> None:
     from dublin_bot.config import Settings, paper_live_choice_ok
     from dublin_bot.engine import TradingEngine
@@ -69,6 +73,8 @@ def main() -> None:
     from dublin_bot.meanrev_sleeve import MeanRevSleeve, sleeve_active
     from dublin_bot.trendhold_sleeve import TrendHoldSleeve
     from dublin_bot.trendhold_sleeve import sleeve_active as trendhold_active
+    from dublin_bot.volbrk_sleeve import VolBrkSleeve
+    from dublin_bot.volbrk_sleeve import sleeve_active as volbrk_active
 
     # Only the ledger-owner machine (the Mac wrapper) may write the paper book.
     if not ledger_owner_ok():
@@ -141,6 +147,15 @@ def main() -> None:
         f"exposure<={settings.max_exposure_fraction:.0%} (shared, all sleeves)"
     )
 
+    vb_on, vb_why = volbrk_active(settings)
+    log(
+        f"SLEEVES volbrk_1d={'on' if vb_on else 'off'} ({vb_why}) key=volbrk_1d tf=1440m "
+        f"symbols={','.join(settings.volbrk_symbols)} k={settings.volbrk_k:g}*ATR{settings.volbrk_atr_period} "
+        f"close>SMA{settings.volbrk_sma_period} exit=time_stop {settings.volbrk_hold_bars}d stop=none "
+        f"risk={settings.volbrk_risk_per_trade:.2%}/({settings.volbrk_sizing_atr_mult:g}*ATR) "
+        f"fills=taker{settings.volbrk_taker_fee_bps:g}+slip{settings.volbrk_slippage_bps:g}bps"
+    )
+
     if getattr(settings, "pipeline_enabled", False):
         log(f"PIPELINE on data={settings.pipeline_data_dir} symbols={','.join(settings.pipeline_symbols)} "
             f"stale_after={settings.pipeline_stale_seconds:g}s (tick bars first, REST OHLC fallback)")
@@ -196,6 +211,32 @@ def main() -> None:
         f"live_futures_orders={getattr(settings, 'allow_futures_live_orders', False)} "
         f"live_margin_orders={getattr(settings, 'allow_margin_live_orders', False)}")
 
+    shadow_runner = None
+    try:
+        from dublin_bot.futures_shadow import ShadowRunner, build_shadows
+        _shadows = build_shadows(settings)
+        if _shadows:
+            shadow_runner = ShadowRunner(
+                _shadows, log, budget=float(getattr(settings, "futures_shadow_budget_seconds", 3.0)))
+            log("SHADOW_FUTURES on: " + ",".join(f"{s.name}@{s.tf_minutes}m" for s in _shadows)
+                + " (virtual ledger only; no paper fills, no orders, public futures data)")
+            shadow_runner.init_status()
+    except Exception as exc:  # noqa: BLE001 — shadows are optional
+        log(f"WARN SHADOW_FUTURES not started: {type(exc).__name__}: {exc}")
+        shadow_runner = None
+
+    alt_shadow = None
+    try:
+        from dublin_bot.alt_regime_shadow import AltShadowRunner, build_alt_shadow
+        _alt = build_alt_shadow(settings)
+        if _alt is not None:
+            alt_shadow = AltShadowRunner(_alt, log)
+            log(f"SHADOW_ALT on: {_alt.name}@{_alt.tf_minutes}m {','.join(_alt.symbols)} "
+                "(virtual ledger only; no paper fills, no orders, public spot OHLC)")
+    except Exception as exc:  # noqa: BLE001 — shadows are optional
+        log(f"WARN SHADOW_ALT not started: {type(exc).__name__}: {exc}")
+        alt_shadow = None
+
     watcher = None
     if not getattr(settings, "exit_watcher_enabled", True):
         log("EXIT_WATCHER off (EXIT_WATCHER_ENABLED=false)")
@@ -212,8 +253,61 @@ def main() -> None:
             log(f"EXIT_WATCHER not started: {type(exc).__name__}: {exc}")
             watcher = None
 
-    while _running:
+    alt_sleeve = alt_watcher = None
+    alt_thread = None
+    try:
+        from dublin_bot.alt_regime_sleeve import AltExitWatcher, AltRegimeSleeve, sleeve_active as alt_active
+        alt_on, alt_why = alt_active(settings)
+        if alt_on:
+            alt_sleeve = AltRegimeSleeve(settings)
+            alt_watcher = AltExitWatcher(settings, held_lock=lock)
+            w_ok = alt_watcher.start()
+            log(f"SLEEVES alt_regime_4h=on PAPER-ENABLED ({alt_why}) tf={alt_sleeve.tf}m "
+                f"symbols={','.join(alt_sleeve.symbols)} size={alt_sleeve.frac:.0%}/pos "
+                f"max_open={alt_sleeve.max_open} 1/coin book=logs/alt/paper_portfolio.json "
+                f"fast_exit_watcher={'on' if w_ok else 'off'} (simulated fills, public prices, no orders)")
+        else:
+            log(f"SLEEVES alt_regime_4h=off ({alt_why})")
+    except Exception as exc:  # noqa: BLE001 — optional sleeve
+        log(f"WARN alt_regime_4h not started: {type(exc).__name__}: {exc}")
+        alt_sleeve = None
+
+    def _alt_work():
         try:
+            r = alt_sleeve.run_cycle()
+            if r["actions"] or r["errors"]:
+                log(f"CYCLE sleeve=alt_regime_4h paper=True actions={[(a['event'], a.get('symbol')) for a in r['actions']]} "
+                    f"open={r.get('open')} errors={r['errors'][:4]}"[:900])
+        except Exception as exc:  # noqa: BLE001
+            log(f"WARN sleeve=alt_regime_4h {type(exc).__name__}: {exc}"[:400])
+
+    primary_on = os.environ.get("PRIMARY_ENGINE_ENABLED", "true").lower() == "true"
+    from dublin_bot.intraday_sleeve import IntradaySleeve
+    from dublin_bot.intraday_sleeve import sleeve_active as intraday_active
+    id_on, id_why = intraday_active()
+    _ids = IntradaySleeve()
+    log(f"SLEEVES primary={settings.strategy}@{settings.timeframe_minutes}m={'on' if primary_on else 'off'} "
+        f"intraday={'on' if id_on else 'off'} ({id_why}) tfs={os.environ.get('INTRADAY_TFS', '15,30,60')} "
+        f"variants={os.environ.get('INTRADAY_VARIANTS', 'user_breakout,user_emacross,pullback_trend')} "
+        f"venue={_ids.venue} fees=maker{_ids.maker:g}/taker{_ids.taker:g}+slip{_ids.slip:g}bps book=logs/intraday/")
+    while _running:
+        if id_on:
+            try:
+                d = IntradaySleeve().run_cycle()
+                acts = ",".join(f"{a['event']}:{a.get('lane')}" for a in d["actions"]) or "none"
+                sig = " | ".join(f"{k}: {v}" for k, v in d["signals"].items())
+                log(f"CYCLE sleeve=intraday paper=True equity={d.get('equity')} open={d.get('open')} "
+                    f"pending={d.get('pending')} actions={acts} errors={len(d['errors'])} | {sig}"[:3000])
+                for err in d["errors"][:5]:
+                    log(f"WARN sleeve=intraday {err}"[:300])
+                (ROOT / "logs" / "last_cycle_intraday.json").write_text(
+                    json.dumps(d, default=str, indent=2), encoding="utf-8")
+            except Exception as exc:  # noqa: BLE001
+                log(f"ERROR sleeve=intraday {type(exc).__name__}: {exc}")
+                traceback.print_exc()
+        try:
+            if not primary_on:
+                raise _SkipPrimary
             engine = TradingEngine(settings)
             result = engine.run_once()
             telemetry.engine(engine)
@@ -248,6 +342,8 @@ def main() -> None:
             (ROOT / "logs" / "last_cycle.json").write_text(
                 json.dumps(payload, default=str, indent=2), encoding="utf-8"
             )
+        except _SkipPrimary:
+            pass
         except Exception as exc:  # noqa: BLE001
             log(f"ERROR sleeve={settings.strategy} {type(exc).__name__}: {exc}")
             traceback.print_exc()
@@ -291,6 +387,25 @@ def main() -> None:
                 log(f"ERROR sleeve=trendhold_4h {type(exc).__name__}: {exc}")
                 traceback.print_exc()
 
+        # volbrk_1d PAPER sleeve (daily vol breakout, time-stop exit). Isolated.
+        if vb_on:
+            try:
+                res = VolBrkSleeve(settings).run_cycle()
+                d = res.to_dict()
+                telemetry.sleeve(d)
+                acts = ",".join(f"{a['event']}:{a['symbol']}" for a in d["actions"]) or "none"
+                syms = " | ".join(f"{k}: {v}" for k, v in d["symbols"].items())
+                log(f"CYCLE sleeve=volbrk_1d active={d['active']} actions={acts} errors={len(d['errors'])} "
+                    f"| {syms}"[:1200])
+                for err in d["errors"]:
+                    log(f"WARN sleeve=volbrk_1d {err}"[:300])
+                (ROOT / "logs" / "last_cycle_volbrk.json").write_text(
+                    json.dumps(d, default=str, indent=2), encoding="utf-8"
+                )
+            except Exception as exc:  # noqa: BLE001
+                log(f"ERROR sleeve=volbrk_1d {type(exc).__name__}: {exc}")
+                traceback.print_exc()
+
         telemetry.tick()
 
         if fu_on:
@@ -307,6 +422,19 @@ def main() -> None:
                 log(f"ERROR sleeve=futures_short {type(exc).__name__}: {exc}")
                 traceback.print_exc()
 
+        if shadow_runner is not None:
+            try:
+                shadow_runner.tick()
+            except Exception as exc:  # noqa: BLE001 — never take the loop down
+                log(f"WARN SHADOW_FUTURES tick: {type(exc).__name__}: {exc}")
+
+        if alt_shadow is not None:
+            alt_shadow.tick()  # own try/except inside; never blocks (daemon thread)
+        if alt_sleeve is not None and (alt_thread is None or not alt_thread.is_alive()):
+            import threading as _th
+            alt_thread = _th.Thread(target=_alt_work, name="alt-regime-sleeve", daemon=True)
+            alt_thread.start()
+
         try:
             from dublin_bot.research import shadow_cycle
             logged = shadow_cycle(settings)
@@ -319,7 +447,9 @@ def main() -> None:
             try:
                 from dublin_bot.pipeline.source import get_source, pipeline_summary
 
-                src = get_source(settings.pipeline_data_dir,
+                from dublin_bot.pipeline.binanceus import venue_data_dir
+
+                src = get_source(venue_data_dir(settings.pipeline_data_dir),
                                  stale_seconds=float(settings.pipeline_stale_seconds),
                                  symbols=list(settings.pipeline_symbols))
                 log(f"PIPELINE {pipeline_summary(src)}"[:900])
