@@ -26,3 +26,4 @@ read -r -p "Press Enter after subscribing, and I will send a test alert... " _
 curl -fsS -H "Title: Bot test" -H "Priority: 3" -d "Test alert from your Binance bot. If you see this, alerts work." "https://ntfy.sh/$TOPIC" >/dev/null \
   && echo "Test alert sent. Check your phone." || echo "Could not reach ntfy.sh (check your internet)."
 echo "Alerts fire on: BUY, stop/take-profit placed, SELL, and any critical protection problem."
+echo "Plus one \"Bot alive\" ping a day (after 9am Mac time; change with NOTIFY_HEARTBEAT_HOUR, -1 = off). No ping = the bot or Mac is down."

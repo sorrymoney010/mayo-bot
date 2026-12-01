@@ -142,6 +142,11 @@ def main() -> int:
     finally:
         lock.release()
     print(json.dumps(result.to_dict(), indent=2, default=str))
+    try:                                   # daily "bot is alive" ping; never affects the cycle
+        from .heartbeat import maybe_heartbeat
+        maybe_heartbeat(settings, result.to_dict())
+    except Exception:  # noqa: BLE001
+        pass
     return 0
 
 
