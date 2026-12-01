@@ -132,3 +132,39 @@ def test_close_sells_in_exact_lot_steps():
     g.close_position(userref=2)                                       # whole balance
     sell = [q for v, p, q in ex.log if p == "/api/v3/order" and q.get("side") == "SELL"][0]
     assert sell["quantity"] == "0.00041"
+
+
+def _spy(monkeypatch):
+    sent = []
+    monkeypatch.setattr("dublin_bot.binance_gateway.notify",
+                        lambda s, title, msg, urgent=False: sent.append((title, urgent, msg)))
+    return sent
+
+
+def test_alerts_on_buy_protect_and_sell(monkeypatch):
+    sent = _spy(monkeypatch)
+    ex = FakeEx(); g = gw(ex)
+    g.buy_notional(25.0, userref=1)
+    g.close_position(userref=2, quantity=0.00041)
+    assert [t for t, _, _ in sent] == ["Bot BUY", "Bot protected", "Bot SELL"]
+    assert all(not u for _, u, _ in sent)
+    assert "key" not in " ".join(m for *_, m in sent).lower()
+
+
+def test_urgent_alerts_when_the_stop_fails(monkeypatch):
+    sent = _spy(monkeypatch)
+    with pytest.raises(BrokerError):
+        gw(FakeEx(oco_fails=True)).buy_notional(25.0, userref=1)
+    assert ("Bot alert", True) in [(t, u) for t, u, _ in sent]
+    sent.clear()
+    with pytest.raises(BrokerError):
+        gw(FakeEx(oco_fails=True, sell_fails=True)).buy_notional(25.0, userref=1)
+    assert ("BOT CRITICAL", True) in [(t, u) for t, u, _ in sent]
+
+
+def test_no_alerts_in_dry_run(monkeypatch):
+    sent = _spy(monkeypatch)
+    from dublin_bot.config import Settings
+    g = BinanceGateway(Settings(_env_file=None, binance_api_key="k", binance_api_secret="s"), session=FakeEx())
+    g.buy_notional(25.0, userref=1); g.close_position(userref=2)
+    assert sent == []

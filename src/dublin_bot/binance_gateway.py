@@ -27,6 +27,7 @@ import requests
 from .audit import AuditEvent, AuditLog
 from .config import Settings
 from .errors import BrokerError, SafetyLockError, StaleDataError
+from .notify import notify
 from .freshness import FreshnessVerdict
 from .kraken_gateway import SymbolMeta
 from .precision import SizedOrder as _SizedOrder
@@ -373,11 +374,11 @@ class BinanceGateway:
         except BrokerError as exc:
             self.audit.record(AuditEvent.ORDER_REJECTED, {"broker": "binance", "error": str(exc)}, severity="error")
             raise
-        if getattr(self.settings, "binance_exchange_stop", True):
-            executed = Decimal(str(resp.get("executedQty", "0") or "0"))
-            quote = Decimal(str(resp.get("cummulativeQuoteQty", "0") or "0"))
-            if executed > 0 and quote > 0:
-                self._protect_or_flatten(pair, executed, quote / executed)
+        executed = Decimal(str(resp.get("executedQty", "0") or "0"))
+        quote = Decimal(str(resp.get("cummulativeQuoteQty", "0") or "0"))
+        notify(self.settings, "Bot BUY", f"Bought {pair}: ~${float(quote):.2f} ({float(executed):.6f}). Placing stop/take-profit.")
+        if getattr(self.settings, "binance_exchange_stop", True) and executed > 0 and quote > 0:
+            self._protect_or_flatten(pair, executed, quote / executed)
         return str(resp.get("orderId"))
 
     # ── exchange-resident protection (OCO: take-profit + stop-loss) ──────────
@@ -438,6 +439,7 @@ class BinanceGateway:
             self.audit.record(AuditEvent.ORDER_SUBMITTED, {
                 "broker": "binance", "side": "sell", "kind": "oco_protection",
                 "order_list_id": resp.get("orderListId") if isinstance(resp, dict) else None, **params})
+            notify(self.settings, "Bot protected", f"{pair}: stop {params['stopPrice']} / take-profit {params['price']} resting for {params['quantity']}.")
             return
         except BrokerError as exc:
             self.audit.record(AuditEvent.ORDER_REJECTED, {"broker": "binance", "stage": "protect",
@@ -450,9 +452,11 @@ class BinanceGateway:
         except BrokerError as exc2:
             self.audit.record(AuditEvent.ORDER_REJECTED, {"broker": "binance", "stage": "flatten",
                               "error": str(exc2)}, severity="critical")
+            notify(self.settings, "BOT CRITICAL", f"{pair} is UNPROTECTED and could not be sold. Open Binance.US and sell it now.", urgent=True)
             raise BrokerError(
                 f"CRITICAL: position is UNPROTECTED and could not be flattened ({protect_err}; {exc2}). "
                 "Sell it manually on Binance.us now.") from exc2
+        notify(self.settings, "Bot alert", f"{pair}: stop could not be placed; the entry was sold straight back.", urgent=True)
         raise BrokerError(f"protective stop could not be placed ({protect_err}); entry flattened")
 
     def _cancel_protection(self, pair: str) -> int:
@@ -485,6 +489,7 @@ class BinanceGateway:
         try:
             resp = self._signed("/api/v3/order", params, method="POST")
             self.audit.record(AuditEvent.ORDER_SUBMITTED, {"broker": "binance", "order_id": resp.get("orderId"), "side": "sell"})
+            notify(self.settings, "Bot SELL", f"Sold {params['quantity']} {pair} at market.")
             return str(resp.get("orderId"))
         except BrokerError as exc:
             self.audit.record(AuditEvent.ORDER_REJECTED, {"broker": "binance", "error": str(exc)}, severity="error")

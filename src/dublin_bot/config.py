@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     # ── Binance Spot ───────────────────────────────────────
     binance_api_key: str = ""
     binance_api_secret: str = ""
+    notify_ntfy_topic: str = ""   # ntfy.sh topic for phone alerts (keep private); empty = off
+    notify_local: bool = True     # macOS banner on order events
     binance_quote: str = "USDT"  # quote asset to trade against: USDT (default) | USD | USDC
     binance_exchange_stop: bool = True  # place an exchange-side OCO stop/take-profit after each live entry
     binance_host: str = ""  # "binance.us" (default) | "binance.com" | full URL
