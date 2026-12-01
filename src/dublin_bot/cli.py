@@ -24,6 +24,7 @@ def build_parser() -> argparse.ArgumentParser:
             "audit-verify", # verify the audit hash chain
             "safety-report",# full pre-live safety report
             "golive-check", # read-only Binance live preflight (places no orders)
+            "status",       # read-only Binance bot status (loop, decisions, balance, orders)
             "dashboard",
         ],
     )
@@ -113,6 +114,7 @@ def main() -> int:
         "audit-verify": audit_verify,
         "safety-report": safety_report,
         "golive-check": lambda st: __import__("dublin_bot.golive", fromlist=["run"]).run(st),
+        "status": lambda st: __import__("dublin_bot.binance_status", fromlist=["run"]).run(st),
         "dashboard": serve_dashboard,
     }
     if args.command in handlers:
