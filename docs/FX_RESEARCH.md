@@ -46,6 +46,24 @@ EM test would look great and mean nothing.
 Positive in 10 of 23 years; worked 2004-2013 (Sharpe +0.28) but not since 2014 (-0.48); bootstrap 95% CI [-0.44, +0.31].
 **Verdict: no edge. Rejected.**
 
+## tastyfx EUR/USD contract details (screenshots 2026-12-07)
+Margin 2% (50:1) in tier 1 (0-115), 3% (115-249.55), 15% above; lot EUR 100,000; MIN SIZE 0.01 lot (EUR 1,000, about $22 margin,
+$0.10 per pip); min stop distance 2 pips; swap rates not seen yet. tastyfx runs on IG Group's platform ("IG Group clients incl. tastyfx");
+client sentiment (EURUSD 70% long / 30% short, 501+ clients) is shown in-app but no history is available to test.
+**Small-account reality:** a 30-pip stop on the minimum lot risks about $3. On ~$26 that is ~11% of the account per trade;
+forex sizing cannot be scaled down to a $25 account.
+
+## Daily research protocol (follow it exactly; no data dredging)
+1. At most ONE new hypothesis per day. Write the exact rule and its single parameter set BEFORE looking at results.
+2. No parameter sweeps, no cherry-picking pairs, periods or costs. Costs = real tastyfx spreads (screenshots) and 2x stress.
+3. Increment the "Hypotheses tried" counter for every test, passes and fails alike.
+4. A hypothesis is only "promising" if ALL hold: net Sharpe > 0.3, bootstrap 95% CI lower bound > 0, positive in both halves
+   (2004-2013 and 2014-2026), survives 2x costs, and has an economic rationale. After 5+ trials the bar rises: also require
+   the CI to exclude 0 at the Bonferroni-adjusted level. Everything else is REJECTED and logged.
+5. Never fund, trade or change any live setting; research only. Swap/financing is missing from price-only tests: say so.
+6. Ideas needing data we do not have (intraday history, interest-rate/swap data) wait until the owner supplies it
+   (look for CSVs in data/fx_intraday/ before skipping them).
+
 ## Next ideas (not yet tested)
 - Daily mean reversion (short-horizon z-score) on majors: needs the same data, quick.
 - Session breakout / ORB on intraday FX: needs intraday history (tastyfx platform export or another source).
