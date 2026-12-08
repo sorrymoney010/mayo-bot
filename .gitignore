@@ -54,3 +54,4 @@ logs-*-backup*/
 data/binance_us/
 logs/flow_cache/
 data/fx_ecb/
+data/fx_intraday/

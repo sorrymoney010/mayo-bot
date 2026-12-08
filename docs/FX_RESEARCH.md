@@ -1,7 +1,7 @@
 # tastyfx / forex strategy research log
 
 Honest daily log. Every hypothesis tried is counted (multiple-testing hygiene: the more we try, the more a "good" result
-can be luck; the crypto research ended up at ~548 trials). **Hypotheses tried so far: 3.**
+can be luck; the crypto research ended up at ~548 trials). **Hypotheses tried so far: 4.**
 
 Data: ECB daily reference rates (Frankfurter) for EURUSD, GBPUSD, USDJPY, AUDUSD, USDCAD, USDCHF, 2004-2026
 (`python scripts/fetch_fx_history.py`). Daily fixings only: no intraday, no high/low, NO carry/swap, not tradable prices.
@@ -64,8 +64,27 @@ forex sizing cannot be scaled down to a $25 account.
 6. Ideas needing data we do not have (intraday history, interest-rate/swap data) wait until the owner supplies it
    (look for CSVs in data/fx_intraday/ before skipping them).
 
+## #4 2026-12-08: carry, 9 currencies vs USD (`scripts/study_fx_carry.py`)
+Rule fixed in advance: month-end, rank by 3-month interbank rate minus USD (previous month's reading, no look-ahead),
+long top 3 / short bottom 3, hold a month; return = spot + interest differential - spread costs - broker swap markup.
+Rates: OECD 3-month interbank via FRED. Swap markup is unknown, so 0% / 1% / 2% p.a. on open notional are shown.
+| case | Sharpe | Return/yr | Max DD |
+|---|---|---|---|
+| spot only (what a chart shows) | -0.10 | -1.1% | -40% |
+| spot + carry, no markup | +0.16 | +1.0% | -34% |
+| spot + carry, 1% swap markup | -0.01 | -0.4% | -36% |
+| spot + carry, 2% swap markup | -0.18 | -1.8% | -49% |
+12/23 positive years (1% case); bootstrap 95% CI [-0.38, +0.37]; worst year 2008 (-27%, the classic carry crash).
+**Verdict: no edge after realistic swap costs. Rejected.** Even the best case (no markup) is far below the +0.3 bar.
+
+## Data now available (unblocked 2026-12-08)
+FRED (`fred.stlouisfed.org`, interest rates) and Dukascopy (`datafeed.dukascopy.com`, free tick history) are on the allowed-host list.
+`python scripts/fetch_dukascopy.py --pair EURUSD --since 2025-01-01 --until 2025-03-31` builds 1-minute bars in data/fx_intraday/
+(retries failed hours and prints exactly how many are missing; never trust a run that reports STILL FAILED > 0).
+This enables intraday ideas: London/New York session opening-range breakout, intraday reversal, time-of-day effects.
+
 ## Next ideas (not yet tested)
-- Daily mean reversion (short-horizon z-score) on majors: needs the same data, quick.
 - Session breakout / ORB on intraday FX: needs intraday history (tastyfx platform export or another source).
-- Carry + trend: needs interest-rate data and the broker's real swap rates.
+- Session opening-range breakout on EURUSD/GBPUSD/USDJPY 1-minute data (London 08:00 and New York 13:00 UTC), spread = Dukascopy mean x ~2.
+- Intraday time-of-day / overnight drift on the same 1-minute data.
 - Anything on tastyfx indices/metals if the account offers them.
