@@ -1,7 +1,7 @@
 # tastyfx / forex strategy research log
 
 Honest daily log. Every hypothesis tried is counted (multiple-testing hygiene: the more we try, the more a "good" result
-can be luck; the crypto research ended up at ~548 trials). **Hypotheses tried so far: 4.**
+can be luck; the crypto research ended up at ~548 trials). **Hypotheses tried so far: 4.** (#5 is pre-registered below, not yet run.)
 
 Data: ECB daily reference rates (Frankfurter) for EURUSD, GBPUSD, USDJPY, AUDUSD, USDCAD, USDCHF, 2004-2026
 (`python scripts/fetch_fx_history.py`). Daily fixings only: no intraday, no high/low, NO carry/swap, not tradable prices.
@@ -80,8 +80,15 @@ Rates: OECD 3-month interbank via FRED. Swap markup is unknown, so 0% / 1% / 2% 
 ## Data now available (unblocked 2026-12-08)
 FRED (`fred.stlouisfed.org`, interest rates) and Dukascopy (`datafeed.dukascopy.com`, free tick history) are on the allowed-host list.
 `python scripts/fetch_dukascopy.py --pair EURUSD --since 2025-01-01 --until 2025-03-31` builds 1-minute bars in data/fx_intraday/
-(retries failed hours and prints exactly how many are missing; never trust a run that reports STILL FAILED > 0).
+(sequential, resumable, caches every hour; STOPS at --max-minutes; prints coverage. **Dukascopy rate-limits with HTTP 429: the downloader backs off and must stay slow and single-threaded. Never parallelize it or shorten its pauses: that would hammer a free public service.** At ~1 hour of data per 1-2 minutes, 120 days x 5 session hours (--hours 7-12) takes several daily runs. Commit data/fx_intraday/<PAIR>_5m.csv.gz after each run so progress survives (fresh container each day). Faster alternative: the owner exports 1-minute/5-minute CSVs from the platform or Dukascopy's own web tool.)
 This enables intraday ideas: London/New York session opening-range breakout, intraday reversal, time-of-day effects.
+
+## #5 PRE-REGISTERED (not yet run): EURUSD London-session opening-range breakout
+Run only when data/fx_intraday/EURUSD_5m.csv.gz covers >= 120 trading days (hours 07-12 UTC cached). Rule, fixed now:
+range = high/low of the 5-minute bars 07:00-07:30 UTC; from 07:30 to 11:00 UTC the first bar that CLOSES above the range high -> long
+(below the range low -> short) at the NEXT bar's open; one trade per day; stop = opposite side of the range; target = 1.5 x range width;
+forced exit at 12:00 UTC. No filters, no parameter sweep. Costs: round-trip max(1.1 pips tastyfx quote, measured mean spread) and a 2x stress case.
+Fixed UTC times mix London summer/winter opening times (DST); accepted and stated. Pass: protocol bar plus >= 100 trades.
 
 ## Next ideas (not yet tested)
 - Session breakout / ORB on intraday FX: needs intraday history (tastyfx platform export or another source).
