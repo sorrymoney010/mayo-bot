@@ -6,7 +6,7 @@ cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cp .env ".env.backup.$(date +%Y%m%d%H%M%S)"
 python3 - <<'PY'
 import re
-vals = {"PAPER_TRADING": "true", "DRY_RUN": "true", "ALLOW_LIVE_TRADING": "false", "LIVE_RISK_ACKNOWLEDGEMENT": ""}
+vals = {"PAPER_TRADING": "true", "DRY_RUN": "true", "ALLOW_LIVE_TRADING": "false", "LIVE_RISK_ACKNOWLEDGEMENT": "", "TREND6_LIVE": "false"}
 out = []
 for line in open(".env"):
     m = re.match(r"^([A-Z_]+)=", line)

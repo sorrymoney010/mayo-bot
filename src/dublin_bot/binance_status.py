@@ -75,6 +75,14 @@ def run(settings: Settings, gateway: Any | None = None) -> int:
         print(f"  {r['time']}  {str(r['symbol']):<8} {str(r['action']):<5} {r['why']}"
               + (f"  [order {r['order_id']}]" if r["order_id"] else ""))
 
+    t6 = Path("logs/trend6_live_status.json")
+    if t6.exists():
+        try:
+            d = json.loads(t6.read_text())
+            print(f"\nTREND-6 live book: {'LIVE' if d.get('live') else 'dry run'}, decided day {d.get('day')}, equity ~${d.get('equity')}, "
+                  f"targets {d.get('targets')}, signals {d.get('signals')}, units {d.get('units')}, killed {d.get('killed')}")
+        except (OSError, ValueError):
+            pass
     print("\nexchange:")
     try:
         gw = gateway or build_gateway(settings)

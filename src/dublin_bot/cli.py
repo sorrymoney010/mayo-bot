@@ -25,6 +25,7 @@ def build_parser() -> argparse.ArgumentParser:
             "safety-report",# full pre-live safety report
             "golive-check", # read-only Binance live preflight (places no orders)
             "status",       # read-only Binance bot status (loop, decisions, balance, orders)
+            "trend6-live",  # TREND-6 live executor (dry run unless live locks open AND TREND6_LIVE=true)
             "dashboard",
         ],
     )
@@ -115,6 +116,7 @@ def main() -> int:
         "safety-report": safety_report,
         "golive-check": lambda st: __import__("dublin_bot.golive", fromlist=["run"]).run(st),
         "status": lambda st: __import__("dublin_bot.binance_status", fromlist=["run"]).run(st),
+        "trend6-live": lambda st: __import__("dublin_bot.trend6_live", fromlist=["run"]).run(st),
         "dashboard": serve_dashboard,
     }
     if args.command in handlers:
@@ -126,6 +128,9 @@ def main() -> int:
     from .config import paper_live_choice_ok
     from .instance import LEDGER_OWNER_ENV, InstanceLock, ledger_owner_ok
 
+    if getattr(settings, "trend6_live", False):
+        print("REFUSE: TREND6_LIVE=true, so the regime_trend bot must not run (one bot places orders). Use: trend6-live")
+        return 3
     if not ledger_owner_ok():
         print(f"REFUSE: not the ledger owner ({LEDGER_OWNER_ENV}!=1); only the Mac writes the paper ledger")
         return 3

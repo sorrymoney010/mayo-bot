@@ -89,6 +89,7 @@ class BinanceGateway:
         self._allow_order_submission = bool(allow_order_submission)
         self._sleep_fn = sleep_fn or (lambda _s: None)
         self._ticker_cache: dict[str, dict] = {}
+        self.last_binance_fill: dict | None = None   # real fill of the latest market order (qty, quote spent, fees)
         self._step: dict[str, Decimal] = {}
         self._tick: dict[str, Decimal] = {}
 
@@ -376,10 +377,25 @@ class BinanceGateway:
             raise
         executed = Decimal(str(resp.get("executedQty", "0") or "0"))
         quote = Decimal(str(resp.get("cummulativeQuoteQty", "0") or "0"))
+        self.last_binance_fill = self._summarize_fill(pair, "BUY", resp)
         notify(self.settings, "Bot BUY", f"Bought {pair}: ~${float(quote):.2f} ({float(executed):.6f}). Placing stop/take-profit.")
         if getattr(self.settings, "binance_exchange_stop", True) and executed > 0 and quote > 0:
             self._protect_or_flatten(pair, executed, quote / executed)
         return str(resp.get("orderId"))
+
+    def _summarize_fill(self, pair: str, side: str, resp: dict) -> dict:
+        """Real executed quantity / quote amount / fees of a market order response."""
+        base = self.resolve_symbol().base
+        fee_base = fee_quote = 0.0
+        for f in (resp.get("fills") or []):
+            c = float(f.get("commission", 0) or 0)
+            if f.get("commissionAsset") == base:
+                fee_base += c
+            elif f.get("commissionAsset") in ("USDT", "USD", "USDC"):
+                fee_quote += c
+        return {"order_id": str(resp.get("orderId")), "pair": pair, "side": side,
+                "qty": float(resp.get("executedQty", 0) or 0), "quote": float(resp.get("cummulativeQuoteQty", 0) or 0),
+                "fee_base": fee_base, "fee_quote": fee_quote}
 
     # ── exchange-resident protection (OCO: take-profit + stop-loss) ──────────
     _OCO_PREFIX = "dublin-oco-"
@@ -489,6 +505,7 @@ class BinanceGateway:
         try:
             resp = self._signed("/api/v3/order", params, method="POST")
             self.audit.record(AuditEvent.ORDER_SUBMITTED, {"broker": "binance", "order_id": resp.get("orderId"), "side": "sell"})
+            self.last_binance_fill = self._summarize_fill(pair, "SELL", resp)
             notify(self.settings, "Bot SELL", f"Sold {params['quantity']} {pair} at market.")
             return str(resp.get("orderId"))
         except BrokerError as exc:

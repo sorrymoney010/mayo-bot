@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     # ── Binance Spot ───────────────────────────────────────
     binance_api_key: str = ""
     binance_api_secret: str = ""
+    trend6_live: bool = False     # TREND-6 live executor enabled (mutually exclusive with the regime_trend loop)
     notify_ntfy_topic: str = ""   # ntfy.sh topic for phone alerts (keep private); empty = off
     notify_heartbeat_hour: int = Field(default=9, ge=-1, le=23)  # local hour for the daily alive-ping; -1 = off
     notify_local: bool = True     # macOS banner on order events
