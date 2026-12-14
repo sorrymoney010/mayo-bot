@@ -143,7 +143,9 @@ class Trend6Live:
                        f"(target weight {targets[c]:.2f}, {sig[c]['yes']}/6 signals).")
             except BrokerError as e:
                 errors.append(f"{c}: {e}")
-                notify(self.s, "Trend6 ORDER FAILED", f"{c}: {str(e)[:120]}", urgent=True)
+                if st.get("fail_notice_day") != str(now.date()):                       # one urgent alert per day, not one per cycle
+                    notify(self.s, "Trend6 ORDER FAILED", f"{c}: {str(e)[:120]}", urgent=True)
+                    st["fail_notice_day"] = str(now.date())
                 break
             st["last_target"][c] = targets[c]; _write(self.sp, st)                         # persist after every real fill
         if self.live and not errors:

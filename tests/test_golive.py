@@ -97,3 +97,25 @@ def test_missing_withdrawal_flag_is_not_a_pass():
 def test_explicit_false_withdrawal_flag_passes():
     r = by(preflight(S(), FakeGw({"enableWithdrawals": False, "enableSpotAndMarginTrading": True})))
     assert r["key: withdrawals"].status == PASS and r["key: trading"].status == PASS
+
+
+def test_missing_trading_permission_is_a_hard_fail_via_test_order():
+    class G(FakeGw):
+        def _signed(self, path, params=None, **kw):
+            if path == "/api/v3/order/test":
+                raise BrokerError("Binance error -2015: Invalid API-key, IP, or permissions for action.")
+            return super()._signed(path, params, **kw)
+    r = by(preflight(S(), G({"enableWithdrawals": False})))
+    assert r["trading permission (test order)"].status == FAIL and "cannot TRADE" in r["trading permission (test order)"].detail
+
+
+def test_accepted_test_order_passes_and_places_nothing():
+    calls = []
+
+    class G(FakeGw):
+        def _signed(self, path, params=None, **kw):
+            calls.append(path)
+            return {} if path == "/api/v3/order/test" else super()._signed(path, params, **kw)
+    r = by(preflight(S(), G({"enableWithdrawals": False})))
+    assert r["trading permission (test order)"].status == PASS
+    assert "/api/v3/order" not in calls            # only the TEST endpoint was used, never the real order endpoint

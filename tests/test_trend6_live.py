@@ -151,3 +151,11 @@ def test_run_refuses_when_live_flags_open_but_trend6_not_enabled(monkeypatch, ca
                  live_risk_acknowledgement="I_ACCEPT_LIVE_TRADING_RISK", trend6_live=False)
     monkeypatch.setenv("MAYO_LEDGER_OWNER", "1")
     assert t6.run(s) == 3 and "TREND6_LIVE is not true" in capsys.readouterr().out
+
+
+def test_failure_alert_is_sent_once_per_day(tmp_path, monkeypatch):
+    sent = []
+    monkeypatch.setattr(t6, "notify", lambda s, ti, m, urgent=False: sent.append(ti))
+    cy, gw = mk(tmp_path, {"BTC": "up", "ETH": "up"}, gw=GW(fail="BTC"))
+    cy.run_cycle(); cy.run_cycle(); cy.run_cycle()
+    assert sent.count("Trend6 ORDER FAILED") == 1

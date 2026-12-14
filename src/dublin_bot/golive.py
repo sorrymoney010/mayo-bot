@@ -103,6 +103,21 @@ def preflight(settings: Settings, gateway: Any, audit: AuditLog | None = None) -
     except BrokerError as e:
         add("key: withdrawals", WARN, f"could not verify ({e}); confirm in Binance.us API settings that withdrawals are OFF")
 
+    # The only reliable permission check: Binance's TEST order endpoint validates signature + trading permission and
+    # NEVER reaches the matching engine (no order is created). -2015 means the key can read but cannot trade.
+    try:
+        gateway._signed("/api/v3/order/test", {"symbol": f"BTC{gateway._quote}", "side": "BUY", "type": "MARKET",
+                                               "quoteOrderQty": "5.00"}, method="POST")
+        add("trading permission (test order)", PASS, "Binance accepted a TEST order: this key can place orders (nothing was sent)")
+    except BrokerError as e:
+        msg = str(e)
+        if "-2015" in msg or "-2014" in msg or "-1022" in msg:
+            add("trading permission (test order)", FAIL,
+                f"{msg[:110]} -> this key can READ but cannot TRADE. In Binance.US API Management enable the trading permission "
+                "(leave withdrawals OFF) and save, or create a new trade-only key and re-run scripts/setup_binance.sh")
+        else:
+            add("trading permission (test order)", WARN, f"could not run the test order ({msg[:110]})")
+
     # Account state
     try:
         acct = gateway._signed("/api/v3/account")
